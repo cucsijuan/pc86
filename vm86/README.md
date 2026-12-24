@@ -133,6 +133,8 @@ Far jumps, calls and returns (`JMP`/`CALL` to `segment:offset` or through a far 
 
 It does include the real 8086 quirks verified against hardware: `PUSH SP` pushes the already decremented value, FLAGS bits 12–15 always read as 1, `IDIV` does not allow a quotient of -128/-32768, and `REP` before `IDIV` negates the quotient.
 
+`vm86_set_model(vm, VM86_80186)` makes it an 80186: all of the above, and `PUSHA POPA BOUND INS OUTS ENTER LEAVE`, `PUSH` and `IMUL` with an immediate, shifts by an immediate, and shift counts modulo 32 (how a program tells the two apart). An undefined opcode still stops the CPU, where a real 80186 calls `INT 6`. The assembler writes 8086 code only.
+
 Cycle timing, the prefetch queue and the single-step trap (TF) are not emulated.
 
 ### Assembler

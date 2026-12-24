@@ -239,6 +239,42 @@ int main(void)
         asm86_free(&r);
     }
 
+    /* 12. The 80186's instructions */
+    {
+        /* AX=-3; IMUL BX,AX,100; PUSH -2; POP CX; SHL AX,4; PUSH 1234h; POP DX; HLT */
+        static const uint8_t more[] = { 0xB8,0xFD,0xFF, 0x6B,0xD8,100, 0x6A,0xFE, 0x59, 0xC1,0xE0,4, 0x68,0x34,0x12, 0x5A, 0xF4 };
+        /* AX..DI=1..; PUSHA; all 0; POPA; HLT */
+        static const uint8_t all[] = { 0xB8,1,0, 0xB9,2,0, 0xBA,3,0, 0xBB,4,0, 0xBD,6,0, 0xBE,7,0, 0xBF,8,0, 0x60,
+                                       0x31,0xC0, 0x31,0xC9, 0x31,0xD2, 0x31,0xDB, 0x31,0xED, 0x31,0xF6, 0x31,0xFF, 0x61, 0xF4 };
+        /* BP=5555h; ENTER 10,0; MOV AX,SP; LEAVE; HLT */
+        static const uint8_t frame[] = { 0xBD,0x55,0x55, 0xC8,10,0,0, 0x89,0xE0, 0xC9, 0xF4 };
+        /* AX=1; CL=33; SHL AX,CL; HLT: 2 on an 80186, 0 on an 8086 */
+        static const uint8_t which[] = { 0xB8,1,0, 0xB1,33, 0xD3,0xE0, 0xF4 };
+        /* DI=200h; DX=60h; CX=5; REP INSB; HLT */
+        static const uint8_t ins[] = { 0xBF,0,2, 0xBA,0x60,0, 0xB9,5,0, 0xF3,0x6C, 0xF4 };
+        vm86_t *vm = vm86_create();
+        vm86_regs_t *r = vm86_regs(vm);
+        vm86_host_t h; memset(&h, 0, sizeof(h)); h.in8 = t_in8;
+        vm86_set_host(vm, &h);
+        vm86_load_com(vm, which, sizeof(which), 0x1000); vm86_run(vm, 100);
+        CHECK(r->ax == 0, "an 8086 shifts by all of CL");
+        vm86_load_com(vm, more, sizeof(more), 0x1000); vm86_run(vm, 100);
+        CHECK(vm86_status(vm) == VM86_ERR_UNSUPPORTED && r->ip == 0x103, "an 8086 has no IMUL by an immediate");
+        vm86_set_model(vm, VM86_80186);
+        vm86_load_com(vm, which, sizeof(which), 0x1000); vm86_run(vm, 100);
+        CHECK(r->ax == 2, "an 80186 shifts by CL modulo 32");
+        vm86_load_com(vm, more, sizeof(more), 0x1000); vm86_run(vm, 100);
+        CHECK(r->bx == (uint16_t)-300 && r->cx == 0xFFFE && r->ax == 0xFFD0 && r->dx == 0x1234 && r->sp == 0xFFFE, "IMUL, PUSH and SHL with immediates");
+        vm86_load_com(vm, all, sizeof(all), 0x1000); vm86_run(vm, 100);
+        CHECK(r->ax == 1 && r->cx == 2 && r->dx == 3 && r->bx == 4 && r->bp == 6 && r->si == 7 && r->di == 8 && r->sp == 0xFFFE, "PUSHA and POPA");
+        vm86_load_com(vm, frame, sizeof(frame), 0x1000); vm86_run(vm, 100);
+        CHECK(r->ax == 0xFFFE - 12 && r->bp == 0x5555 && r->sp == 0xFFFE, "ENTER and LEAVE");
+        in_value = 0x5A;
+        vm86_load_com(vm, ins, sizeof(ins), 0x1000); vm86_run(vm, 100);
+        CHECK(r->di == 0x205 && r->cx == 0 && vm86_memory(vm)[0x10204] == 0x5A && vm86_memory(vm)[0x10205] == 0, "REP INS");
+        vm86_destroy(vm);
+    }
+
     printf("\n%s (%d failures)\n", fails ? "FAILURES" : "All passed", fails);
     return fails ? 1 : 0;
 }

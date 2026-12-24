@@ -31,6 +31,7 @@ typedef struct vm86_state {
 struct vm86 {
     vm86_state_t st;
     vm86_host_t host;
+    vm86_model_t model;
 };
 
 /* Context of the instruction being executed */
@@ -457,6 +458,78 @@ static void unsupported(ctx_t *c, uint8_t reg)
     R.ip = c->start_ip;
 }
 
+/* What an 80186 adds; 0 if the opcode isn't one of them */
+static int step_186(ctx_t *c)
+{
+    vm86_t *vm = c->vm;
+    int w = c->op & 1, i;
+    uint16_t a, b;
+
+    switch (c->op) {
+    case 0x60: /* PUSHA: the SP it had before */
+        a = R.sp;
+        for (i = 0; i < 8; i++) push16(vm, i == 4 ? a : *r16p(vm, i));
+        return 1;
+    case 0x61: /* POPA: SP's word is skipped */
+        for (i = 7; i >= 0; i--) { a = pop16(vm); if (i != 4) *r16p(vm, i) = a; }
+        return 1;
+    case 0x62: /* BOUND */
+        decode_modrm(c);
+        if (c->mod == 3) { unsupported(c, c->reg); return 1; }
+        a = rd16(vm, c->ea_seg, c->ea_off);
+        b = rd16(vm, c->ea_seg, (uint16_t)(c->ea_off + 2));
+        if ((int16_t)get_g(c, 1) < (int16_t)a || (int16_t)get_g(c, 1) > (int16_t)b) {
+            R.ip = c->start_ip;      /* the handler returns to the BOUND itself */
+            do_interrupt(vm, 5);
+        }
+        return 1;
+    case 0x68: a = fetch16(vm); push16(vm, a); return 1;
+    case 0x6A: push16(vm, (uint16_t)(int16_t)(int8_t)fetch8(vm)); return 1;
+    case 0x69: case 0x6B: {
+        int32_t r;
+        decode_modrm(c);
+        a = get_e(c, 1);
+        b = c->op == 0x69 ? fetch16(vm) : (uint16_t)(int16_t)(int8_t)fetch8(vm);
+        r = (int32_t)(int16_t)a * (int16_t)b;
+        set_g(c, 1, (uint16_t)r);
+        setf(vm, VM86_CF | VM86_OF, r != (int16_t)r);
+        return 1;
+    }
+    case 0x6C: case 0x6D: case 0x6E: case 0x6F: { /* INS, OUTS */
+        int16_t d = (int16_t)(GETF(VM86_DF) ? -(1 + w) : (1 + w));
+        if (c->rep && R.cx == 0) return 1;
+        for (i = 0; i <= w; i++) {
+            if (c->op < 0x6E) wr8(vm, R.es, (uint16_t)(R.di + i), port_in8(vm, (uint16_t)(R.dx + i)));
+            else port_out8(vm, (uint16_t)(R.dx + i), rd8(vm, data_seg(c), (uint16_t)(R.si + i)));
+        }
+        if (c->op < 0x6E) R.di += d; else R.si += d;
+        if (c->rep && --R.cx) R.ip = c->start_ip;
+        return 1;
+    }
+    case 0xC0: case 0xC1: case 0xD2: case 0xD3:
+        decode_modrm(c);
+        if (c->reg == 6) { unsupported(c, c->reg); return 1; }
+        a = get_e(c, w);
+        i = (c->op < 0xD0 ? fetch8(vm) : R.cx) & 31;
+        set_e(c, w, do_shift(vm, c->reg, a, (unsigned)i, w));
+        return 1;
+    case 0xC8: /* ENTER */
+        a = fetch16(vm);
+        i = fetch8(vm) & 31;
+        push16(vm, R.bp);
+        b = R.sp;
+        if (i > 0) {
+            while (--i > 0) { R.bp -= 2; push16(vm, rd16(vm, R.ss, R.bp)); }
+            push16(vm, b);
+        }
+        R.bp = b;
+        R.sp = (uint16_t)(R.sp - a);
+        return 1;
+    case 0xC9: R.sp = R.bp; R.bp = pop16(vm); return 1;   /* LEAVE */
+    }
+    return 0;
+}
+
 static void step(vm86_t *vm)
 {
     ctx_t c;
@@ -497,6 +570,8 @@ static void step(vm86_t *vm)
             R.ax = a; return;
         }
     }
+
+    if (vm->model == VM86_80186 && step_186(&c)) return;
 
     switch (c.op) {
     case 0x06: case 0x0E: case 0x16: case 0x1E:
@@ -718,6 +793,9 @@ void vm86_reset(vm86_t *vm)
     vm->st.irq_count = 0;
     memset(&vm->st.err, 0, sizeof(vm->st.err));
 }
+
+void vm86_set_model(vm86_t *vm, vm86_model_t model) { vm->model = model; }
+vm86_model_t vm86_model(const vm86_t *vm) { return vm->model; }
 
 void vm86_set_host(vm86_t *vm, const vm86_host_t *host)
 {

@@ -577,6 +577,8 @@ void pc_stop(pc_t *pc)
     vm86_stop(pc->cpu);
 }
 
+void pc_set_cpu(pc_t *pc, vm86_model_t model) { vm86_set_model(pc->cpu, model); }
+
 void pc_set_speed(pc_t *pc, uint32_t ips) { if (ips) pc->ips = ips; }
 uint32_t pc_speed(const pc_t *pc) { return pc->ips; }
 uint64_t pc_time_us(const pc_t *pc) { return pc->b.time_us; }

@@ -83,6 +83,16 @@ typedef struct vm86_error_info {
 VM86_API vm86_t      *vm86_create(void);
 VM86_API void         vm86_destroy(vm86_t *vm);
 VM86_API void         vm86_reset(vm86_t *vm);           /* CPU to FFFF:0000, memory untouched */
+
+/* The processor: an 8086 when created. An 80186 runs everything an 8086 does,
+ * and also has PUSHA POPA BOUND PUSH imm IMUL r,r/m,imm INS OUTS ENTER LEAVE
+ * and shifts by an immediate, and takes shift counts modulo 32. Its speed is
+ * the host's (vm86_run). Not in the saved state: a machine is loaded into one
+ * with the same processor. */
+typedef enum vm86_model { VM86_8086 = 0, VM86_80186 = 1 } vm86_model_t;
+VM86_API void         vm86_set_model(vm86_t *vm, vm86_model_t model);
+VM86_API vm86_model_t vm86_model(const vm86_t *vm);
+
 VM86_API void         vm86_set_host(vm86_t *vm, const vm86_host_t *host);
 
 VM86_API uint8_t     *vm86_memory(vm86_t *vm);          /* 1 MB, direct read/write access */

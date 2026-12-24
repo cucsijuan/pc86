@@ -149,6 +149,9 @@ PC86_API pc_status_t pc_status(const pc_t *pc);
 PC86_API const char *pc_error(const pc_t *pc);               /* "" when there is none */
 PC86_API void        pc_stop(pc_t *pc);                      /* e.g. from an int hook */
 
+/* The processor in the socket: an 8086 unless changed (vm86_set_model). */
+PC86_API void     pc_set_cpu(pc_t *pc, vm86_model_t model);
+
 /* Emulated instructions per second (default PC_DEFAULT_IPS). */
 PC86_API void     pc_set_speed(pc_t *pc, uint32_t ips);
 PC86_API uint32_t pc_speed(const pc_t *pc);
